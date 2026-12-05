@@ -764,16 +764,20 @@
             <div>
               <h3 class="font-bold text-base text-slate-800 flex items-center gap-2">
                 <i data-lucide="calendar-range" class="w-4 h-4 text-indigo-600"></i>
-                Locais Internos dos Últimos 7 Dias — Problemas Resumidos
+                <span>Locais Internos dos Últimos 7 Dias — Problemas Resumidos</span>
+                <span id="badgeTabelaLocais7DiasModo"
+                  class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  Top 5 da Semana
+                </span>
               </h3>
-              <p class="text-xs text-slate-400">Listagem agrupada por período (padrão últimos 7 dias) com pesquisa rápida por local interno ou cliente</p>
+              <p class="text-xs text-slate-400">Exibindo os 5 locais internos mais críticos do período (use a pesquisa para filtrar toda a base)</p>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <div class="relative">
                 <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"></i>
-                <input type="text" id="searchTabelaLocais7Dias" placeholder="Pesquisar local interno ou cliente..."
+                <input type="text" id="searchTabelaLocais7Dias" placeholder="Pesquisar local, cliente ou produto..."
                   oninput="atualizarTabelaLocais7Dias()"
-                  class="text-xs pl-8 pr-3 py-1 rounded-xl border border-slate-300 bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-56">
+                  class="text-xs pl-8 pr-3 py-1 rounded-xl border border-slate-300 bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-60">
               </div>
               <label class="text-[11px] font-bold text-slate-500">De:</label>
               <input type="date" id="filterTabelaLocais7DiasDtIni" onchange="atualizarTabelaLocais7Dias()"
@@ -788,17 +792,19 @@
             <table class="w-full text-left border-collapse text-xs text-slate-600">
               <thead class="bg-slate-50 uppercase font-bold text-slate-500 text-[10px]">
                 <tr>
-                  <th class="py-2.5 px-3 rounded-l-lg w-1/4">Local Interno</th>
-                  <th class="py-2.5 px-3 w-1/5">Cliente</th>
-                  <th class="py-2.5 px-3 w-28">Filial</th>
-                  <th class="py-2.5 px-3 w-24 text-center">Chamados</th>
-                  <th class="py-2.5 px-3 w-28 text-right">Valor Total</th>
+                  <th class="py-2.5 px-3 rounded-l-lg w-12 text-center">Rank</th>
+                  <th class="py-2.5 px-3 w-1/5">Local Interno</th>
+                  <th class="py-2.5 px-3 w-1/6">Cliente</th>
+                  <th class="py-2.5 px-3 w-24">Filial</th>
+                  <th class="py-2.5 px-3 w-20 text-center">Chamados</th>
+                  <th class="py-2.5 px-3 w-24 text-right">Valor Total</th>
+                  <th class="py-2.5 px-3 w-1/4">Produtos com Problema</th>
                   <th class="py-2.5 px-3 rounded-r-lg">Problemas Resumidos</th>
                 </tr>
               </thead>
               <tbody id="tableLocais7DiasBody" class="divide-y divide-slate-100">
                 <tr>
-                  <td colspan="6" class="text-center py-6 text-slate-400 font-semibold">Nenhum chamado registrado para os critérios informados.</td>
+                  <td colspan="8" class="text-center py-6 text-slate-400 font-semibold">Nenhum chamado registrado para os critérios informados.</td>
                 </tr>
               </tbody>
             </table>
@@ -4304,16 +4310,26 @@
     // TÉRMINO: atualizarTabelaLocaisDiaPorCliente
     // =========================================================================
 
-    // =========================================================================
+   // =========================================================================
     // INÍCIO: atualizarTabelaLocais7Dias
     // =========================================================================
+    function renderizarBadgesProdutosResumidos(mapaProdutos) {
+      const entradas = Object.entries(mapaProdutos || {}).sort((a, b) => b[1] - a[1]);
+      if (entradas.length === 0) {
+        return '<span class="text-slate-400 italic">-</span>';
+      }
+      return entradas
+        .map(([nomeProd, qtProd]) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 font-medium mr-1 mb-1">${nomeProd} <strong class="text-amber-700">(${qtProd})</strong></span>`)
+        .join('');
+    }
+
     function atualizarTabelaLocais7Dias() {
       const dtIni = document.getElementById('filterTabelaLocais7DiasDtIni')?.value || '';
       const dtFim = document.getElementById('filterTabelaLocais7DiasDtFim')?.value || '';
       const termoPesquisa = normalizarTextoUtf8(document.getElementById('searchTabelaLocais7Dias')?.value || '').trim().toLowerCase();
       const tbody = document.getElementById('tableLocais7DiasBody');
+      const badgeModo = document.getElementById('badgeTabelaLocais7DiasModo');
       if (!tbody) return;
-      
 
       const agrupado = {};
       listaChamadosSAC.forEach(c => {
@@ -4325,36 +4341,61 @@
         const loc = normalizarTextoUtf8(c.localInterno || c.local_interno || c['Local Interno'] || 'Não Informado').trim();
         const cli = normalizarTextoUtf8(c.cliente || c.Cliente || 'Não Informado').trim();
         const filialItem = normalizarTextoUtf8(c.cidade || c.Cidade || c.filial || '-').trim();
-
-        if (termoPesquisa && !loc.toLowerCase().includes(termoPesquisa) && !cli.toLowerCase().includes(termoPesquisa)) {
-          return;
-        }
-
+        const descProd = normalizarTextoUtf8(c.descricao || c.Descricao || c['Descrição'] || c.produto || c.Produto || 'Não Especificado').trim();
         const prob = normalizarTextoUtf8(c.problemas || c.Problemas || c.problema || 'Outros').trim();
+
         const chave = loc + '||' + cli + '||' + filialItem;
 
         if (!agrupado[chave]) {
-          agrupado[chave] = { local: loc, cliente: cli, filial: filialItem, qtd: 0, valor: 0, problemas: {} };
+          agrupado[chave] = {
+            local: loc,
+            cliente: cli,
+            filial: filialItem,
+            qtd: 0,
+            valor: 0,
+            produtos: {},
+            problemas: {}
+          };
         }
         agrupado[chave].qtd += 1;
         agrupado[chave].valor += parseValorNumerico(c.valor || c.Valor);
+        agrupado[chave].produtos[descProd] = (agrupado[chave].produtos[descProd] || 0) + 1;
         agrupado[chave].problemas[prob] = (agrupado[chave].problemas[prob] || 0) + 1;
       });
 
-      const resultados = Object.values(agrupado)
+      let resultados = Object.values(agrupado)
         .sort((a, b) => b.qtd - a.qtd || b.valor - a.valor);
+
+      if (termoPesquisa) {
+        resultados = resultados.filter(item => {
+          const bateLocal = item.local.toLowerCase().includes(termoPesquisa);
+          const bateCliente = item.cliente.toLowerCase().includes(termoPesquisa);
+          const bateFilial = item.filial.toLowerCase().includes(termoPesquisa);
+          const bateProduto = Object.keys(item.produtos).some(p => p.toLowerCase().includes(termoPesquisa));
+          return bateLocal || bateCliente || bateFilial || bateProduto;
+        });
+        if (badgeModo) {
+          badgeModo.textContent = `${resultados.length} encontrado(s)`;
+        }
+      } else {
+        resultados = resultados.slice(0, 5);
+        if (badgeModo) {
+          badgeModo.textContent = 'Top 5 da Semana';
+        }
+      }
 
       if (resultados.length === 0) {
         const periodoTxt = (dtIni && dtFim)
           ? `de ${dataIsoParaPtBr(dtIni)} até ${dataIsoParaPtBr(dtFim)}`
           : 'no período selecionado';
-        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-400 font-semibold">Nenhum local interno encontrado ${periodoTxt}.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center py-6 text-slate-400 font-semibold">Nenhum local interno encontrado ${periodoTxt}.</td></tr>`;
         setTimeout(setStreamlitFrameHeight, 100);
         return;
       }
 
-      tbody.innerHTML = resultados.map(item => `
+      tbody.innerHTML = resultados.map((item, idx) => `
         <tr class="hover:bg-slate-50 transition">
+          <td class="py-2.5 px-3 text-center font-black text-indigo-700">#${idx + 1}</td>
           <td class="py-2.5 px-3 font-bold text-indigo-950">${item.local}</td>
           <td class="py-2.5 px-3 font-semibold text-slate-700">${item.cliente}</td>
           <td class="py-2.5 px-3 text-slate-600">${item.filial}</td>
@@ -4362,6 +4403,7 @@
             <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 font-bold border border-indigo-200">${item.qtd}</span>
           </td>
           <td class="py-2.5 px-3 text-right font-bold text-emerald-700">${formatCurrency(item.valor)}</td>
+          <td class="py-2.5 px-3">${renderizarBadgesProdutosResumidos(item.produtos)}</td>
           <td class="py-2.5 px-3">${renderizarBadgesProblemasResumidos(item.problemas)}</td>
         </tr>
       `).join('');
