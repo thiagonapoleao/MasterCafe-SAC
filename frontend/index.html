@@ -1994,6 +1994,66 @@
       reRenderizarDashboardEChamadosAbertos();
     }
 
+    async function buscarSyncDiretoSupabase() {
+      const sbUrl = window.__SUPABASE_URL || "https://asptoykwjnpxwvnixslw.supabase.co";
+      const sbKey = window.__SUPABASE_ANON_KEY || "";
+      if (!sbUrl || !sbKey) return null;
+
+      const endpoint = `${sbUrl}/rest/v1/chamados?select=id,chamado,data,cliente,local_interno,cidade,descricao,produto,data_transacao,hora_transacao,valor,nome_sobrenome,celular,problemas,forma_pgto,reembolso,pix,atendente,data_hora_lancamento,reembolso_realizado,financeiro_responsavel,observacao&order=id.desc`;
+
+      const resp = await _originalFetch(endpoint, {
+        method: 'GET',
+        headers: {
+          'apikey': sbKey,
+          'Authorization': 'Bearer ' + sbKey,
+          'Accept': 'application/json'
+        },
+        cache: 'no-store'
+      });
+
+      if (!resp.ok) return null;
+      const rows = await resp.json();
+
+      const maior_sac_ano = {};
+      const chamados = (rows || []).map(r => {
+        const ch = String(r.chamado || '').trim();
+        if (ch.startsWith('SAC-')) {
+          const partes = ch.split('-');
+          if (partes.length === 3 && /^\d+$/.test(partes[2])) {
+            const ano = partes[1];
+            const seq = parseInt(partes[2], 10);
+            maior_sac_ano[ano] = Math.max(maior_sac_ano[ano] || 0, seq);
+          }
+        }
+        return {
+          linha: r.id,
+          chamado: ch,
+          data: r.data ? dataIsoParaPtBr(r.data) : '',
+          cliente: r.cliente || '',
+          localInterno: r.local_interno || '',
+          cidade: r.cidade || '',
+          descricao: r.descricao || '',
+          produto: r.produto || '',
+          dataTransacao: r.data_transacao ? dataIsoParaPtBr(r.data_transacao) : '',
+          horaTransacao: r.hora_transacao || '',
+          valor: formatCurrency(parseValorNumerico(r.valor)),
+          nomeSobrenome: r.nome_sobrenome || '',
+          celular: r.celular || '',
+          problemas: r.problemas || '',
+          formaPgto: r.forma_pgto || '',
+          reembolso: r.reembolso || '',
+          pix: r.pix || '',
+          atendente: r.atendente || '',
+          dataHoraLancamento: r.data_hora_lancamento || '',
+          reembolsoRealizado: r.reembolso_realizado || 'Não',
+          financeiroResponsavel: r.financeiro_responsavel || '',
+          observacao: r.observacao || ''
+        };
+      });
+
+      return { status: 'success', chamados, maior_sac_ano };
+    }
+
     async function sincronizarChamadosSilencioso(forcarRender = false) {
       if (!atendenteSACLogado || syncEmAndamento) return;
 
@@ -2001,7 +2061,6 @@
       const estaNaAbaSAC = pageSAC && !pageSAC.classList.contains('hidden');
       const atingiu5Minutos = (Date.now() - ultimoRenderDashAbertos) >= INTERVALO_SYNC_DASH_ABERTOS_MS;
 
-      // Só busca se: for botão/salvamento, ou estiver na aba Lançamento SAC (8s), ou deu 5 min nas outras abas
       if (!forcarRender && !estaNaAbaSAC && !atingiu5Minutos) {
         return;
       }
@@ -2011,16 +2070,13 @@
       try {
         let resultado = null;
 
-        // 1. Tenta consulta direta ao Supabase (sem rerun) se configurado e com registros
-        if (!forcarRender && typeof buscarSyncDiretoSupabase === 'function' && window.__SUPABASE_URL && window.__SUPABASE_ANON_KEY) {
-          const direto = await buscarSyncDiretoSupabase();
-          if (direto && direto.status === 'success' && Array.isArray(direto.chamados) && direto.chamados.length > 0) {
-            resultado = direto;
-          }
-        }
-
-        // 2. Fallback garantido via backend PostgreSQL (/api/sync) se não houver anon key ou RLS bloquear
-        if (!resultado) {
+        if (!forcarRender) {
+          // IMPORTANTE: No timer automático de 8s, NUNCA envia setComponentValue ao Streamlit.
+          // Consulta exclusivamente via REST API do Supabase (= ZERO piscadas).
+          resultado = await buscarSyncDiretoSupabase();
+          if (!resultado) return;
+        } else {
+          // Apenas no clique manual do botão "Sincronizar 🔄" usa o backend Python
           const resp = await fetch('/api/sync?t=' + Date.now(), {
             method: 'GET',
             headers: { 'Accept': 'application/json' },
@@ -2043,16 +2099,13 @@
         dadosSAC.maior_sac_ano = resultado.maior_sac_ano || {};
         listaChamadosSAC = novosChamados;
 
-        // Atualiza SOMENTE o campo #sacChamado sem limpar os demais campos do formulário
+        // Atualiza SOMENTE o campo #sacChamado sem tocar nos demais inputs
         atualizarApenasNumeroChamadoSAC();
 
         if (houveMudanca) {
           assinaturaChamadosAtual = novaAssinatura;
-
-          // Atualiza SOMENTE a tabela de chamados da aba Lançamento SAC
           atualizarApenasTabelaChamadosSAC();
 
-          // Dashboard e Chamados Abertos atualizam APENAS se forçado ou após 5 minutos
           if (forcarRender || atingiu5Minutos) {
             reRenderizarDashboardEChamadosAbertos();
           }
@@ -2060,7 +2113,7 @@
           ultimoRenderDashAbertos = Date.now();
         }
       } catch (e) {
-        // Ignora falha temporária de rede silenciosamente
+        // Ignora falha temporária silenciosamente
       } finally {
         syncEmAndamento = false;
       }
