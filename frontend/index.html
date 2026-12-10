@@ -1971,6 +1971,64 @@
       reRenderizarDashboardEChamadosAbertos();
     }
 
+    async function buscarSyncDiretoSupabase() {
+      if (!window.__SUPABASE_URL || !window.__SUPABASE_ANON_KEY) return null;
+
+      const endpoint = `${window.__SUPABASE_URL}/rest/v1/chamados?select=id,chamado,data,cliente,local_interno,cidade,descricao,produto,data_transacao,hora_transacao,valor,nome_sobrenome,celular,problemas,forma_pgto,reembolso,pix,atendente,data_hora_lancamento,reembolso_realizado,financeiro_responsavel,observacao&order=id.desc`;
+
+      const resp = await _originalFetch(endpoint, {
+        method: 'GET',
+        headers: {
+          'apikey': window.__SUPABASE_ANON_KEY,
+          'Authorization': 'Bearer ' + window.__SUPABASE_ANON_KEY,
+          'Accept': 'application/json'
+        },
+        cache: 'no-store'
+      });
+
+      if (!resp.ok) return null;
+      const rows = await resp.json();
+
+      const maior_sac_ano = {};
+      const chamados = (rows || []).map(r => {
+        const ch = String(r.chamado || '').trim();
+        if (ch.startsWith('SAC-')) {
+          const partes = ch.split('-');
+          if (partes.length === 3 && /^\d+$/.test(partes[2])) {
+            const ano = partes[1];
+            const seq = parseInt(partes[2], 10);
+            maior_sac_ano[ano] = Math.max(maior_sac_ano[ano] || 0, seq);
+          }
+        }
+        return {
+          linha: r.id,
+          chamado: ch,
+          data: r.data ? dataIsoParaPtBr(r.data) : '',
+          cliente: r.cliente || '',
+          localInterno: r.local_interno || '',
+          cidade: r.cidade || '',
+          descricao: r.descricao || '',
+          produto: r.produto || '',
+          dataTransacao: r.data_transacao ? dataIsoParaPtBr(r.data_transacao) : '',
+          horaTransacao: r.hora_transacao || '',
+          valor: formatCurrency(parseValorNumerico(r.valor)),
+          nomeSobrenome: r.nome_sobrenome || '',
+          celular: r.celular || '',
+          problemas: r.problemas || '',
+          formaPgto: r.forma_pgto || '',
+          reembolso: r.reembolso || '',
+          pix: r.pix || '',
+          atendente: r.atendente || '',
+          dataHoraLancamento: r.data_hora_lancamento || '',
+          reembolsoRealizado: r.reembolso_realizado || 'Não',
+          financeiroResponsavel: r.financeiro_responsavel || '',
+          observacao: r.observacao || ''
+        };
+      });
+
+      return { status: 'success', chamados, maior_sac_ano };
+    }
+
     async function sincronizarChamadosSilencioso(forcarRender = false) {
       if (!atendenteSACLogado || syncEmAndamento) return;
 
@@ -1978,9 +2036,6 @@
       const estaNaAbaSAC = pageSAC && !pageSAC.classList.contains('hidden');
       const atingiu5Minutos = (Date.now() - ultimoRenderDashAbertos) >= INTERVALO_SYNC_DASH_ABERTOS_MS;
 
-      // Se não for forçado (botão Sincronizar / salvamento), só consulta o banco se:
-      // 1. Estiver na aba Lançamento SAC (ciclo de 8s), OU
-      // 2. Completou 5 minutos nas abas Dashboard / Chamados Abertos
       if (!forcarRender && !estaNaAbaSAC && !atingiu5Minutos) {
         return;
       }
@@ -1988,15 +2043,25 @@
       syncEmAndamento = true;
 
       try {
-        const resp = await fetch('/api/sync?t=' + Date.now(), {
-          method: 'GET',
-          headers: { 'Accept': 'application/json' },
-          cache: 'no-store'
-        });
-        if (!resp.ok) return;
+        let resultado = null;
 
-        const resultado = await resp.json();
-        if (resultado.status !== 'success') return;
+        // Tenta consulta direta REST ao Supabase (zero st.rerun / zero piscadas)
+        if (!forcarRender && window.__SUPABASE_URL && window.__SUPABASE_ANON_KEY) {
+          resultado = await buscarSyncDiretoSupabase();
+        }
+
+        // Fallback via Python/Streamlit (para botão Sincronizar ou se não houver anon key)
+        if (!resultado) {
+          const resp = await fetch('/api/sync?t=' + Date.now(), {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' },
+            cache: 'no-store'
+          });
+          if (!resp.ok) return;
+          resultado = await resp.json();
+        }
+
+        if (!resultado || resultado.status !== 'success') return;
 
         const novosChamados = (typeof sanitizarObjetoUtf8 === 'function')
           ? sanitizarObjetoUtf8(resultado.chamados || [])
@@ -2009,7 +2074,7 @@
         dadosSAC.maior_sac_ano = resultado.maior_sac_ano || {};
         listaChamadosSAC = novosChamados;
 
-        // 1. Atualiza SOMENTE o campo #sacChamado (sem tocar em nenhum outro input do formulário)
+        // 1. Atualiza SOMENTE o campo #sacChamado sem tocar no formulário nem piscar a tela
         atualizarApenasNumeroChamadoSAC();
 
         if (houveMudanca) {
@@ -4938,6 +5003,8 @@
     // INÍCIO: Inicialização Segura da Aplicação via Streamlit Render Event
     // =========================================================================
     window.__inicializarAppComDadosStreamlit = function(args) {
+      window.__SUPABASE_URL = args.supabase_url || "";
+        window.__SUPABASE_ANON_KEY = args.supabase_key || "";
       try {
         if (args.logo_base64_src) {
           const loginImg = document.getElementById('loginLogoImg');
