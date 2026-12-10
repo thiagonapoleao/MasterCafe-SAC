@@ -929,13 +929,7 @@ def main():
             endpoint = evento_frontend.get("endpoint")
             payload = evento_frontend.get("payload") or {}
 
-            if endpoint == "/api/sync":
-                res = executar_sync_tempo_real()
-                # Salva apenas o api_response para o JS receber via postMessage sem recriar o iframe
-                state["api_response"] = {"request_id": req_id, "data": res}
-                st.rerun()
-
-            elif endpoint == "/api/action":
+            if endpoint == "/api/action":
                 res = processar_acao_banco(payload)
                 if res.get("status") == "success":
                     try:
