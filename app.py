@@ -11,6 +11,10 @@ import streamlit as st
 import streamlit.components.v1 as components
 import psycopg
 from psycopg.rows import dict_row
+import shutil
+import tempfile
+
+
 
 # =========================================================================
 # CONFIGURAÇÃO DA PÁGINA STREAMLIT (TELA CHEIA SEM BORDAS)
@@ -42,7 +46,6 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 BASE_DIR = Path(__file__).resolve().parent
-FRONTEND_DIR = BASE_DIR / "frontend"
 
 DEFAULT_DB_URL = "postgresql://postgres.asptoykwjnpxwvnixslw:[SUA-SENHA]@aws-0-sa-east-1.pooler.supabase.com:5432/postgres"
 
@@ -52,8 +55,52 @@ try:
 except Exception:
     DATABASE_URL = os.getenv("DATABASE_URL", DEFAULT_DB_URL)
 
-# Declara o componente bidirecional apontando para a pasta frontend/
-sac_component = components.declare_component("painel_sac_app", path=str(FRONTEND_DIR))
+# 1. Localiza o index.html em frontend/, templates/ ou na raiz
+ARQUIVO_HTML_ORIGEM = None
+for caminho_teste in [
+    BASE_DIR / "frontend" / "index.html",
+    BASE_DIR / "templates" / "index.html",
+    BASE_DIR / "index.html",
+]:
+    if caminho_teste.is_file():
+        ARQUIVO_HTML_ORIGEM = caminho_teste
+        break
+
+if ARQUIVO_HTML_ORIGEM is None:
+    st.error("Erro crítico: index.html não encontrado no repositório.")
+    st.stop()
+
+# 2. Carrega o logotipo em Base64 de static/img/Logotipo.png
+def obter_logo_base64() -> str:
+    caminhos_possiveis = [
+        BASE_DIR / "static" / "img" / "Logotipo.png",
+        Path.cwd() / "static" / "img" / "Logotipo.png",
+        BASE_DIR / "static" / "img" / "logotipo.png",
+        BASE_DIR / "Logotipo.png",
+    ]
+    for caminho in caminhos_possiveis:
+        if caminho.is_file():
+            with open(caminho, "rb") as f:
+                b64 = base64.b64encode(f.read()).decode("utf-8")
+                return f"data:image/png;base64,{b64}"
+    return ""
+
+LOGO_DATA_URI = obter_logo_base64()
+
+# 3. Cria pasta isolada com o index.html e injeta o logotipo diretamente nas tags <img>
+BUILD_COMPONENT_DIR = Path(tempfile.gettempdir()) / "mastercafe_sac_component"
+BUILD_COMPONENT_DIR.mkdir(parents=True, exist_ok=True)
+DESTINO_HTML = BUILD_COMPONENT_DIR / "index.html"
+
+html_conteudo = ARQUIVO_HTML_ORIGEM.read_text(encoding="utf-8")
+if LOGO_DATA_URI:
+    html_conteudo = html_conteudo.replace('id="loginLogoImg"', f'id="loginLogoImg" src="{LOGO_DATA_URI}"')
+    html_conteudo = html_conteudo.replace('id="headerLogoImg"', f'id="headerLogoImg" src="{LOGO_DATA_URI}"')
+
+DESTINO_HTML.write_text(html_conteudo, encoding="utf-8")
+
+# 4. Declara o componente bidirecional apontando para a pasta compilada (apenas uma vez)
+sac_component = components.declare_component("painel_sac_app", path=str(BUILD_COMPONENT_DIR))
 
 
 # =========================================================================
@@ -270,25 +317,22 @@ def normalizar_utf8_seguro(valor: Any) -> str:
 # =========================================================================
 # INÍCIO: obter_logo_base64
 # =========================================================================
-def obter_logo_base64():
-    diretorios_busca = [BASE_DIR / "static/img", BASE_DIR]
-    nomes_alvo = [
-        "Logotipo.png", "Logotipo.PNG", "logotipo.png", "logotipo.PNG",
-        "LOGOTIPO.PNG", "logo.png", "logo.PNG"
+def obter_logo_base64() -> str:
+    caminhos_possiveis = [
+        BASE_DIR / "static" / "img" / "Logotipo.png",
+        Path.cwd() / "static" / "img" / "Logotipo.png",
+        BASE_DIR / "static" / "img" / "logotipo.png",
+        BASE_DIR / "Logotipo.png",
     ]
-    for pasta in diretorios_busca:
-        for nome in nomes_alvo:
-            caminho = pasta / nome
-            if caminho.is_file():
-                ext = caminho.suffix.lower().replace(".", "")
-                mime = "jpeg" if ext in ["jpg", "jpeg"] else "png"
-                with open(caminho, "rb") as f:
-                    return f"data:image/{mime};base64,{base64.b64encode(f.read()).decode('utf-8')}"
+    for caminho in caminhos_possiveis:
+        if caminho.is_file():
+            with open(caminho, "rb") as f:
+                b64 = base64.b64encode(f.read()).decode("utf-8")
+                return f"data:image/png;base64,{b64}"
     return ""
 # =========================================================================
 # TÉRMINO: obter_logo_base64
 # =========================================================================
-
 
 # =========================================================================
 # INÍCIO: format_currency_br
