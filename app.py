@@ -36,11 +36,16 @@ st.markdown("""
             max-width: 100% !important;
             margin: 0 !important;
         }
-        iframe {
+        iframe:not([height="0"]) {
             border: none !important;
             width: 100% !important;
             min-height: 100vh !important;
             display: block !important;
+        }
+        iframe[height="0"] {
+            display: none !important;
+            height: 0 !important;
+            min-height: 0 !important;
         }
     </style>
 """, unsafe_allow_html=True)
@@ -912,7 +917,7 @@ def main():
     supabase_url = st.secrets.get("SUPABASE_URL", os.getenv("SUPABASE_URL", "https://asptoykwjnpxwvnixslw.supabase.co"))
     supabase_key = st.secrets.get("SUPABASE_ANON_KEY", os.getenv("SUPABASE_ANON_KEY", ""))
 
-    # Renderiza o frontend passando os dados iniciais e a última resposta de API (se houver)
+    # Componente visual principal (NUNCA sofre rerun durante o sync de 8s = ZERO piscadas)
     evento_frontend = sac_component(
         logo_base64_src=state["logo_base64_src"],
         dados_sac_b64=dados_sac_b64,
@@ -921,12 +926,12 @@ def main():
         key="painel_sac_principal"
     )
 
-    # Processa chamadas vindas do JavaScript (substitui /api/sync e /api/action)
     if isinstance(evento_frontend, dict):
         req_id = evento_frontend.get("request_id")
+        endpoint = evento_frontend.get("endpoint")
+
         if req_id and req_id != state["last_request_id"]:
             state["last_request_id"] = req_id
-            endpoint = evento_frontend.get("endpoint")
             payload = evento_frontend.get("payload") or {}
 
             if endpoint == "/api/action":
@@ -939,6 +944,26 @@ def main():
                 state["api_response"] = {"request_id": req_id, "data": res}
                 st.rerun()
 
+            elif endpoint == "/api/sync":
+                # Executa a consulta no PostgreSQL sem recarregar o componente principal
+                res = executar_sync_tempo_real()
+                state["api_response"] = {"request_id": req_id, "data": res}
+                # Envia a resposta via postMessage direto para o iframe já aberto, sem st.rerun()!
+                components.html(
+                    f"""
+                    <script>
+                      const respPayload = {json.dumps({"type": "sac_sync_reply", "request_id": req_id, "data": res})};
+                      const frames = window.parent.document.querySelectorAll('iframe');
+                      frames.forEach(f => {{
+                        try {{ f.contentWindow.postMessage(respPayload, '*'); }} catch (e) {{}}
+                      }});
+                    </script>
+                    """,
+                    height=0,
+                    width=0,
+                )
+
 
 if __name__ == "__main__":
     main()
+
