@@ -1908,15 +1908,17 @@
     // =========================================================================
 
 // =========================================================================
-    // INÍCIO: Sincronização em Tempo Real (Dashboard & Abertos a cada 5 min)
+    // INÍCIO: Sincronização em Tempo Real (Lançamento SAC 8s | Dash & Abertos 5min)
     // =========================================================================
-    const INTERVALO_SYNC_DASH_ABERTOS_MS = 5 * 60 * 1000; // 5 minutos (300.000 ms)
+    const INTERVALO_SYNC_SAC_MS = 8000;              // 8 segundos: atualiza #sacChamado e tabela SAC
+    const INTERVALO_SYNC_DASH_ABERTOS_MS = 300000;   // 5 minutos: atualiza Dashboard e Chamados Abertos
 
     let syncEmAndamento = false;
     let assinaturaChamadosAtual = '';
-    let timerSync5Minutos = null;
+    let ultimoRenderDashAbertos = Date.now();
 
-    function atualizarNumeroProximoChamadoSemLimparCampos() {
+    // Atualiza SOMENTE o input #sacChamado se não estiver em modo de edição
+    function atualizarApenasNumeroChamadoSAC() {
       if (typeof chamadoEmEdicao !== 'undefined' && chamadoEmEdicao !== null) return;
 
       const inputChamado = document.getElementById('sacChamado');
@@ -1934,55 +1936,53 @@
         ? calcularPreviaProximoChamado(ano)
         : `SAC-${ano}-${String(((dadosSAC.maior_sac_ano && Number(dadosSAC.maior_sac_ano[String(ano)])) || 0) + 1).padStart(4, '0')}`;
 
+      // Altera exclusivamente o .value de #sacChamado, preservando todos os outros inputs
       if (inputChamado.value !== proximoNumero) {
         inputChamado.value = proximoNumero;
       }
     }
 
-    function reRenderizarTodasAsTabelasSAC() {
-      if (typeof filtrarChamadosSAC === 'function') filtrarChamadosSAC(false);
-      if (typeof filtrarChamadosAbertos === 'function') filtrarChamadosAbertos(false);
-
-      if (typeof renderizarTabelaChamadosSAC === 'function') renderizarTabelaChamadosSAC();
-      if (typeof renderizarTabelaSAC === 'function') renderizarTabelaSAC();
-      if (typeof atualizarTabelaChamados === 'function') atualizarTabelaChamados();
-      if (typeof renderizarTabelaChamadosAbertos === 'function') renderizarTabelaChamadosAbertos();
-
-      const badgeTotal = document.getElementById('totalChamadosSAC') || document.getElementById('contadorChamadosSAC');
-      if (badgeTotal) {
-        badgeTotal.textContent = String(listaChamadosSAC.length);
+    // Atualiza SOMENTE a tabela de chamados realizados da aba Lançamento SAC
+    function atualizarApenasTabelaChamadosSAC() {
+      if (typeof filtrarChamadosSAC === 'function') {
+        filtrarChamadosSAC(false); // false = mantém a página atual da paginação
+      } else if (typeof renderizarTabelaChamadosSAC === 'function') {
+        renderizarTabelaChamadosSAC();
       }
+
       const headerTotalEl = document.getElementById('headerTotalChamados');
       if (headerTotalEl) {
         headerTotalEl.textContent = String(listaChamadosSAC.length);
       }
-
-      if (typeof atualizarDashboardSAC === 'function') {
-        atualizarDashboardSAC();
-      }
     }
 
-    function reiniciarTimerSync5Minutos() {
-      if (timerSync5Minutos) {
-        clearInterval(timerSync5Minutos);
-      }
-      timerSync5Minutos = setInterval(() => {
-        if (document.visibilityState !== 'visible' || !atendenteSACLogado) return;
+    // Atualiza Dashboard e Chamados Abertos (apenas após 5 min ou após salvar/editar/excluir)
+    function reRenderizarDashboardEChamadosAbertos() {
+      if (typeof filtrarChamadosAbertos === 'function') filtrarChamadosAbertos(false);
+      if (typeof renderizarTabelaChamadosAbertos === 'function') renderizarTabelaChamadosAbertos();
+      if (typeof atualizarDashboardSAC === 'function') atualizarDashboardSAC();
+      ultimoRenderDashAbertos = Date.now();
+    }
 
-        const pageDash = document.getElementById('pageDashboardSAC');
-        const pageAbertos = document.getElementById('pageChamadosAbertos');
-        const estaNoDashOuAbertos =
-          (pageDash && !pageDash.classList.contains('hidden')) ||
-          (pageAbertos && !pageAbertos.classList.contains('hidden'));
-
-        if (estaNoDashOuAbertos) {
-          sincronizarChamadosSilencioso(false);
-        }
-      }, INTERVALO_SYNC_DASH_ABERTOS_MS);
+    function reRenderizarTodasAsTabelasSAC() {
+      atualizarApenasTabelaChamadosSAC();
+      reRenderizarDashboardEChamadosAbertos();
     }
 
     async function sincronizarChamadosSilencioso(forcarRender = false) {
       if (!atendenteSACLogado || syncEmAndamento) return;
+
+      const pageSAC = document.getElementById('pageSAC');
+      const estaNaAbaSAC = pageSAC && !pageSAC.classList.contains('hidden');
+      const atingiu5Minutos = (Date.now() - ultimoRenderDashAbertos) >= INTERVALO_SYNC_DASH_ABERTOS_MS;
+
+      // Se não for forçado (botão Sincronizar / salvamento), só consulta o banco se:
+      // 1. Estiver na aba Lançamento SAC (ciclo de 8s), OU
+      // 2. Completou 5 minutos nas abas Dashboard / Chamados Abertos
+      if (!forcarRender && !estaNaAbaSAC && !atingiu5Minutos) {
+        return;
+      }
+
       syncEmAndamento = true;
 
       try {
@@ -2007,11 +2007,21 @@
         dadosSAC.maior_sac_ano = resultado.maior_sac_ano || {};
         listaChamadosSAC = novosChamados;
 
-        atualizarNumeroProximoChamadoSemLimparCampos();
+        // 1. Atualiza SOMENTE o campo #sacChamado (sem tocar em nenhum outro input do formulário)
+        atualizarApenasNumeroChamadoSAC();
 
         if (houveMudanca) {
           assinaturaChamadosAtual = novaAssinatura;
-          reRenderizarTodasAsTabelasSAC();
+
+          // 2. Atualiza SOMENTE a tabela de chamados da aba Lançamento SAC
+          atualizarApenasTabelaChamadosSAC();
+
+          // 3. Dashboard e Chamados Abertos atualizam APENAS se forçado ou após 5 minutos
+          if (forcarRender || atingiu5Minutos) {
+            reRenderizarDashboardEChamadosAbertos();
+          }
+        } else if (atingiu5Minutos) {
+          ultimoRenderDashAbertos = Date.now();
         }
       } catch (e) {
         // Ignora falha temporária de rede silenciosamente
@@ -2022,13 +2032,19 @@
 
     async function executarRefresh() {
       await sincronizarChamadosSilencioso(true);
-      reiniciarTimerSync5Minutos();
     }
 
-    // Inicia exclusivamente o ciclo de 5 minutos (sem timer de 8 segundos)
-    reiniciarTimerSync5Minutos();
+    // Garante apenas 1 timer ativo de 8 segundos
+    if (window.__timerSyncSACPrincipal) {
+      clearInterval(window.__timerSyncSACPrincipal);
+    }
+    window.__timerSyncSACPrincipal = setInterval(() => {
+      if (document.visibilityState === 'visible' && atendenteSACLogado) {
+        sincronizarChamadosSilencioso(false);
+      }
+    }, INTERVALO_SYNC_SAC_MS);
     // =========================================================================
-    // TÉRMINO: Sincronização em Tempo Real (Dashboard & Abertos a cada 5 min)
+    // TÉRMINO: Sincronização em Tempo Real (Lançamento SAC 8s | Dash & Abertos 5min)
     // =========================================================================
 
     // =========================================================================
