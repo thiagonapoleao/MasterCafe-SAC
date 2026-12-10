@@ -919,12 +919,14 @@ def main():
 
     # Componente visual principal (NUNCA sofre rerun durante o sync de 8s = ZERO piscadas)
     evento_frontend = sac_component(
-        logo_base64_src=state["logo_base64_src"],
-        dados_sac_b64=dados_sac_b64,
-        total_chamados_carregados=total_chamados,
-        api_response=state["api_response"],
-        key="painel_sac_principal"
-    )
+    logo_base64_src=state["logo_base64_src"],
+    dados_sac_b64=dados_sac_b64,
+    total_chamados_carregados=total_chamados,
+    api_response=state["api_response"],
+    supabase_url=supabase_url,
+    supabase_key=supabase_key,
+    key="painel_sac_principal"
+)
 
     if isinstance(evento_frontend, dict):
         req_id = evento_frontend.get("request_id")
