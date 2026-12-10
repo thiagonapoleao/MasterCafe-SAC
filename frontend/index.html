@@ -189,10 +189,11 @@
         <div
           class="inline-flex items-center justify-center p-2 bg-white rounded-2xl border border-slate-200 shadow-sm mx-auto overflow-hidden"
           style="height: 64px; min-width: 64px;">
-          <img id="loginLogoImg" src="" alt="Logotipo" class="hidden max-h-12 w-auto object-contain"
-            onerror="this.style.display='none'; document.getElementById('loginFallbackIcon').style.display='flex';">
+          <img id="loginLogoImg" alt="Logotipo" class="max-h-12 w-auto object-contain"
+            onload="this.classList.remove('hidden'); document.getElementById('loginFallbackIcon').classList.add('hidden');"
+            onerror="this.classList.add('hidden'); document.getElementById('loginFallbackIcon').classList.remove('hidden');">
           <div id="loginFallbackIcon"
-            class="flex w-12 h-12 bg-amber-700 text-white rounded-xl items-center justify-center font-black text-base">
+            class="hidden w-12 h-12 bg-amber-700 text-white rounded-xl items-center justify-center font-black text-base">
             ☕
           </div>
         </div>
@@ -237,10 +238,11 @@
           <div
             class="flex items-center justify-center p-1 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
             style="height: 54px; min-width: 54px;">
-            <img id="headerLogoImg" src="" alt="Logotipo" class="hidden max-h-12 w-auto object-contain"
-              onerror="this.style.display='none'; document.getElementById('headerFallbackIcon').style.display='flex';">
+            <img id="headerLogoImg" alt="Logotipo" class="max-h-12 w-auto object-contain"
+              onload="this.classList.remove('hidden'); document.getElementById('headerFallbackIcon').classList.add('hidden');"
+              onerror="this.classList.add('hidden'); document.getElementById('headerFallbackIcon').classList.remove('hidden');">
             <div id="headerFallbackIcon"
-              class="flex w-10 h-10 bg-amber-700 text-white rounded-lg items-center justify-center font-black text-sm">
+              class="hidden w-10 h-10 bg-amber-700 text-white rounded-lg items-center justify-center font-black text-sm">
               ☕
             </div>
           </div>
