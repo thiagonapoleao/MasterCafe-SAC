@@ -928,15 +928,12 @@ def main():
 
             if endpoint == "/api/sync":
                 res = executar_sync_tempo_real()
-                if res.get("status") == "success":
-                    state["dados_sac"]["chamados"] = res["chamados"]
-                    state["dados_sac"]["maior_sac_ano"] = res["maior_sac_ano"]
+                # Salva apenas o api_response para o JS receber via postMessage sem recriar o iframe
                 state["api_response"] = {"request_id": req_id, "data": res}
-               
+                st.rerun()
 
             elif endpoint == "/api/action":
                 res = processar_acao_banco(payload)
-                # Atualiza cache em memória no servidor se deu sucesso
                 if res.get("status") == "success":
                     try:
                         state["dados_sac"] = carregar_dados_iniciais_banco()
