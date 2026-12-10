@@ -70,10 +70,23 @@
     };
 
     window.addEventListener("message", function(event) {
-      if (!event.data || event.data.type !== "streamlit:render") return;
+      if (!event.data) return;
+
+      // Resposta direta do /api/sync sem st.rerun() (ZERO piscadas na tela)
+      if (event.data.type === "sac_sync_reply" && event.data.request_id) {
+        const reqId = event.data.request_id;
+        if (window.__stPendingRequests[reqId]) {
+          const resolver = window.__stPendingRequests[reqId];
+          delete window.__stPendingRequests[reqId];
+          resolver.resolve(event.data.data);
+        }
+        return;
+      }
+
+      if (event.data.type !== "streamlit:render") return;
       const args = event.data.args || {};
 
-      // 1. Resolve respostas pendentes de /api/action ou /api/sync
+      // 1. Resolve respostas pendentes de /api/action
       if (args.api_response && args.api_response.request_id) {
         const reqId = args.api_response.request_id;
         if (window.__stPendingRequests[reqId]) {
@@ -1919,7 +1932,7 @@
     let assinaturaChamadosAtual = '';
     let ultimoRenderDashAbertos = Date.now();
 
-    // Atualiza SOMENTE o input #sacChamado se não estiver em modo de edição
+    // Atualiza EXCLUSIVAMENTE o input #sacChamado se não estiver editando um chamado
     function atualizarApenasNumeroChamadoSAC() {
       if (typeof chamadoEmEdicao !== 'undefined' && chamadoEmEdicao !== null) return;
 
@@ -1934,11 +1947,21 @@
         else if (valData.includes('/') && valData.split('/').length === 3) ano = parseInt(valData.split('/')[2], 10) || ano;
       }
 
-      const proximoNumero = (typeof calcularPreviaProximoChamado === 'function')
-        ? calcularPreviaProximoChamado(ano)
-        : `SAC-${ano}-${String(((dadosSAC.maior_sac_ano && Number(dadosSAC.maior_sac_ano[String(ano)])) || 0) + 1).padStart(4, '0')}`;
+      // Verifica o maior sequencial tanto em dadosSAC.maior_sac_ano quanto em listaChamadosSAC
+      let maiorSeq = (dadosSAC.maior_sac_ano && Number(dadosSAC.maior_sac_ano[String(ano)])) || 0;
+      const regexAno = new RegExp('^SAC-' + ano + '-(\\d+)$', 'i');
+      (listaChamadosSAC || []).forEach(c => {
+        const ch = String(c.chamado || c.Chamado || '').trim();
+        const match = ch.match(regexAno);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          if (num > maiorSeq) maiorSeq = num;
+        }
+      });
 
-      // Altera exclusivamente o .value de #sacChamado, preservando todos os outros inputs
+      const proximoNumero = 'SAC-' + ano + '-' + String(maiorSeq + 1).padStart(4, '0');
+
+      // Mexe APENAS no .value de #sacChamado (nenhum outro input é tocado)
       if (inputChamado.value !== proximoNumero) {
         inputChamado.value = proximoNumero;
       }
@@ -1947,7 +1970,7 @@
     // Atualiza SOMENTE a tabela de chamados realizados da aba Lançamento SAC
     function atualizarApenasTabelaChamadosSAC() {
       if (typeof filtrarChamadosSAC === 'function') {
-        filtrarChamadosSAC(false); // false = mantém a página atual da paginação
+        filtrarChamadosSAC(false); // false = mantém a página atual
       } else if (typeof renderizarTabelaChamadosSAC === 'function') {
         renderizarTabelaChamadosSAC();
       }
@@ -1971,64 +1994,6 @@
       reRenderizarDashboardEChamadosAbertos();
     }
 
-    async function buscarSyncDiretoSupabase() {
-      if (!window.__SUPABASE_URL || !window.__SUPABASE_ANON_KEY) return null;
-
-      const endpoint = `${window.__SUPABASE_URL}/rest/v1/chamados?select=id,chamado,data,cliente,local_interno,cidade,descricao,produto,data_transacao,hora_transacao,valor,nome_sobrenome,celular,problemas,forma_pgto,reembolso,pix,atendente,data_hora_lancamento,reembolso_realizado,financeiro_responsavel,observacao&order=id.desc`;
-
-      const resp = await _originalFetch(endpoint, {
-        method: 'GET',
-        headers: {
-          'apikey': window.__SUPABASE_ANON_KEY,
-          'Authorization': 'Bearer ' + window.__SUPABASE_ANON_KEY,
-          'Accept': 'application/json'
-        },
-        cache: 'no-store'
-      });
-
-      if (!resp.ok) return null;
-      const rows = await resp.json();
-
-      const maior_sac_ano = {};
-      const chamados = (rows || []).map(r => {
-        const ch = String(r.chamado || '').trim();
-        if (ch.startsWith('SAC-')) {
-          const partes = ch.split('-');
-          if (partes.length === 3 && /^\d+$/.test(partes[2])) {
-            const ano = partes[1];
-            const seq = parseInt(partes[2], 10);
-            maior_sac_ano[ano] = Math.max(maior_sac_ano[ano] || 0, seq);
-          }
-        }
-        return {
-          linha: r.id,
-          chamado: ch,
-          data: r.data ? dataIsoParaPtBr(r.data) : '',
-          cliente: r.cliente || '',
-          localInterno: r.local_interno || '',
-          cidade: r.cidade || '',
-          descricao: r.descricao || '',
-          produto: r.produto || '',
-          dataTransacao: r.data_transacao ? dataIsoParaPtBr(r.data_transacao) : '',
-          horaTransacao: r.hora_transacao || '',
-          valor: formatCurrency(parseValorNumerico(r.valor)),
-          nomeSobrenome: r.nome_sobrenome || '',
-          celular: r.celular || '',
-          problemas: r.problemas || '',
-          formaPgto: r.forma_pgto || '',
-          reembolso: r.reembolso || '',
-          pix: r.pix || '',
-          atendente: r.atendente || '',
-          dataHoraLancamento: r.data_hora_lancamento || '',
-          reembolsoRealizado: r.reembolso_realizado || 'Não',
-          financeiroResponsavel: r.financeiro_responsavel || '',
-          observacao: r.observacao || ''
-        };
-      });
-
-      return { status: 'success', chamados, maior_sac_ano };
-    }
-
     async function sincronizarChamadosSilencioso(forcarRender = false) {
       if (!atendenteSACLogado || syncEmAndamento) return;
 
@@ -2036,6 +2001,7 @@
       const estaNaAbaSAC = pageSAC && !pageSAC.classList.contains('hidden');
       const atingiu5Minutos = (Date.now() - ultimoRenderDashAbertos) >= INTERVALO_SYNC_DASH_ABERTOS_MS;
 
+      // Só busca se: for botão/salvamento, ou estiver na aba Lançamento SAC (8s), ou deu 5 min nas outras abas
       if (!forcarRender && !estaNaAbaSAC && !atingiu5Minutos) {
         return;
       }
@@ -2043,8 +2009,27 @@
       syncEmAndamento = true;
 
       try {
-        // Consulta direta via REST API do Supabase (não passa pelo Streamlit = zero piscadas)
-        const resultado = await buscarSyncDiretoSupabase();
+        let resultado = null;
+
+        // 1. Tenta consulta direta ao Supabase (sem rerun) se configurado e com registros
+        if (!forcarRender && typeof buscarSyncDiretoSupabase === 'function' && window.__SUPABASE_URL && window.__SUPABASE_ANON_KEY) {
+          const direto = await buscarSyncDiretoSupabase();
+          if (direto && direto.status === 'success' && Array.isArray(direto.chamados) && direto.chamados.length > 0) {
+            resultado = direto;
+          }
+        }
+
+        // 2. Fallback garantido via backend PostgreSQL (/api/sync) se não houver anon key ou RLS bloquear
+        if (!resultado) {
+          const resp = await fetch('/api/sync?t=' + Date.now(), {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' },
+            cache: 'no-store'
+          });
+          if (!resp.ok) return;
+          resultado = await resp.json();
+        }
+
         if (!resultado || resultado.status !== 'success') return;
 
         const novosChamados = (typeof sanitizarObjetoUtf8 === 'function')
@@ -2058,13 +2043,16 @@
         dadosSAC.maior_sac_ano = resultado.maior_sac_ano || {};
         listaChamadosSAC = novosChamados;
 
-        // Atualiza SOMENTE o campo #sacChamado sem tocar no resto do formulário
+        // Atualiza SOMENTE o campo #sacChamado sem limpar os demais campos do formulário
         atualizarApenasNumeroChamadoSAC();
 
         if (houveMudanca) {
           assinaturaChamadosAtual = novaAssinatura;
+
+          // Atualiza SOMENTE a tabela de chamados da aba Lançamento SAC
           atualizarApenasTabelaChamadosSAC();
 
+          // Dashboard e Chamados Abertos atualizam APENAS se forçado ou após 5 minutos
           if (forcarRender || atingiu5Minutos) {
             reRenderizarDashboardEChamadosAbertos();
           }
@@ -2082,7 +2070,7 @@
       await sincronizarChamadosSilencioso(true);
     }
 
-    // Garante apenas 1 timer ativo de 8 segundos
+    // Inicia um único timer de 8 segundos
     if (window.__timerSyncSACPrincipal) {
       clearInterval(window.__timerSyncSACPrincipal);
     }
