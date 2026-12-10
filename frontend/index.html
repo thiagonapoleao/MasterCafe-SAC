@@ -1994,16 +1994,12 @@
       reRenderizarDashboardEChamadosAbertos();
     }
 
-   async function buscarSyncDiretoSupabase() {
-      const sbUrl = (window.__SUPABASE_URL || "https://asptoykwjnpxwvnixslw.supabase.co").replace(/\/$/, "");
-      const sbKey = (window.__SUPABASE_ANON_KEY || "").trim();
+    async function buscarSyncDiretoSupabase() {
+      const sbUrl = window.__SUPABASE_URL || "https://asptoykwjnpxwvnixslw.supabase.co";
+      const sbKey = window.__SUPABASE_ANON_KEY || "";
+      if (!sbUrl || !sbKey) return null;
 
-      if (!sbKey) {
-        console.warn("[Sync SAC] SUPABASE_ANON_KEY não recebida do Streamlit.");
-        return null;
-      }
-
-      const endpoint = `${sbUrl}/rest/v1/chamados?select=*&order=id.desc&limit=5000`;
+      const endpoint = `${sbUrl}/rest/v1/chamados?select=id,chamado,data,cliente,local_interno,cidade,descricao,produto,data_transacao,hora_transacao,valor,nome_sobrenome,celular,problemas,forma_pgto,reembolso,pix,atendente,data_hora_lancamento,reembolso_realizado,financeiro_responsavel,observacao&order=id.desc`;
 
       const resp = await _originalFetch(endpoint, {
         method: 'GET',
@@ -2015,17 +2011,13 @@
         cache: 'no-store'
       });
 
-      if (!resp.ok) {
-        console.warn("[Sync SAC] Erro REST Supabase:", resp.status, await resp.text());
-        return null;
-      }
-
+      if (!resp.ok) return null;
       const rows = await resp.json();
-      const maior_sac_ano = {};
 
+      const maior_sac_ano = {};
       const chamados = (rows || []).map(r => {
-        const ch = String(r.chamado || r.Chamado || '').trim();
-        if (ch.toUpperCase().startsWith('SAC-')) {
+        const ch = String(r.chamado || '').trim();
+        if (ch.startsWith('SAC-')) {
           const partes = ch.split('-');
           if (partes.length === 3 && /^\d+$/.test(partes[2])) {
             const ano = partes[1];
@@ -2033,38 +2025,31 @@
             maior_sac_ano[ano] = Math.max(maior_sac_ano[ano] || 0, seq);
           }
         }
-
-        const rawData = r.data || r.Data || '';
-        const rawDataTx = r.data_transacao || r.dataTransacao || '';
-
         return {
           linha: r.id,
           chamado: ch,
-          data: rawData ? (String(rawData).includes('-') ? dataIsoParaPtBr(String(rawData).slice(0, 10)) : String(rawData)) : '',
-          cliente: r.cliente || r.Cliente || '',
-          localInterno: r.local_interno || r.localInterno || '',
-          cidade: r.cidade || r.Cidade || '',
-          descricao: r.descricao || r.Descricao || '',
-          produto: r.produto || r.Produto || '',
-          dataTransacao: rawDataTx ? (String(rawDataTx).includes('-') ? dataIsoParaPtBr(String(rawDataTx).slice(0, 10)) : String(rawDataTx)) : '',
-          horaTransacao: r.hora_transacao || r.horaTransacao || '',
-          valor: formatCurrency(parseValorNumerico(r.valor ?? r.Valor ?? 0)),
-          nomeSobrenome: r.nome_sobrenome || r.nomeSobrenome || '',
-          celular: r.celular || r.Celular || '',
-          problemas: r.problemas || r.Problemas || '',
-          formaPgto: r.forma_pgto || r.formaPgto || '',
-          reembolso: r.reembolso || r.Reembolso || '',
-          pix: r.pix || r.Pix || '',
-          atendente: r.atendente || r.Atendente || '',
-          dataHoraLancamento: r.data_hora_lancamento || r.dataHoraLancamento || '',
-          reembolsoRealizado: r.reembolso_realizado || r.reembolsoRealizado || 'Não',
-          financeiroResponsavel: r.financeiro_responsavel || r.financeiroResponsavel || '',
-          observacao: r.observacao || r.Observacao || ''
+          data: r.data ? dataIsoParaPtBr(r.data) : '',
+          cliente: r.cliente || '',
+          localInterno: r.local_interno || '',
+          cidade: r.cidade || '',
+          descricao: r.descricao || '',
+          produto: r.produto || '',
+          dataTransacao: r.data_transacao ? dataIsoParaPtBr(r.data_transacao) : '',
+          horaTransacao: r.hora_transacao || '',
+          valor: formatCurrency(parseValorNumerico(r.valor)),
+          nomeSobrenome: r.nome_sobrenome || '',
+          celular: r.celular || '',
+          problemas: r.problemas || '',
+          formaPgto: r.forma_pgto || '',
+          reembolso: r.reembolso || '',
+          pix: r.pix || '',
+          atendente: r.atendente || '',
+          dataHoraLancamento: r.data_hora_lancamento || '',
+          reembolsoRealizado: r.reembolso_realizado || 'Não',
+          financeiroResponsavel: r.financeiro_responsavel || '',
+          observacao: r.observacao || ''
         };
       });
-
-      return { status: 'success', chamados, maior_sac_ano };
-    }
 
       return { status: 'success', chamados, maior_sac_ano };
     }
@@ -5040,8 +5025,8 @@
     // INÍCIO: Inicialização Segura da Aplicação via Streamlit Render Event
     // =========================================================================
     window.__inicializarAppComDadosStreamlit = function(args) {
-      window.__SUPABASE_URL = args.supabase_url || "https://asptoykwjnpxwvnixslw.supabase.co";
-      window.__SUPABASE_ANON_KEY = args.supabase_key || "";
+      window.__SUPABASE_URL = args.supabase_url || "";
+        window.__SUPABASE_ANON_KEY = args.supabase_key || "";
       try {
         if (args.logo_base64_src) {
           const loginImg = document.getElementById('loginLogoImg');
