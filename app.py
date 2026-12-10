@@ -909,6 +909,9 @@ def main():
     dados_sac_b64 = base64.b64encode(dados_sac_json_str.encode("utf-8")).decode("ascii")
     total_chamados = len(dados_sac.get("chamados", []))
 
+    supabase_url = st.secrets.get("SUPABASE_URL", os.getenv("SUPABASE_URL", "https://asptoykwjnpxwvnixslw.supabase.co"))
+    supabase_key = st.secrets.get("SUPABASE_ANON_KEY", os.getenv("SUPABASE_ANON_KEY", ""))
+
     # Renderiza o frontend passando os dados iniciais e a última resposta de API (se houver)
     evento_frontend = sac_component(
         logo_base64_src=state["logo_base64_src"],
