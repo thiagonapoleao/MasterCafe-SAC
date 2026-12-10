@@ -888,7 +888,7 @@ def main():
                     state["dados_sac"]["chamados"] = res["chamados"]
                     state["dados_sac"]["maior_sac_ano"] = res["maior_sac_ano"]
                 state["api_response"] = {"request_id": req_id, "data": res}
-                st.rerun()
+               
 
             elif endpoint == "/api/action":
                 res = processar_acao_banco(payload)
