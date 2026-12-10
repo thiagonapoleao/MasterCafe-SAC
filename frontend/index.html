@@ -2043,24 +2043,8 @@
       syncEmAndamento = true;
 
       try {
-        let resultado = null;
-
-        // Tenta consulta direta REST ao Supabase (zero st.rerun / zero piscadas)
-        if (!forcarRender && window.__SUPABASE_URL && window.__SUPABASE_ANON_KEY) {
-          resultado = await buscarSyncDiretoSupabase();
-        }
-
-        // Fallback via Python/Streamlit (para botão Sincronizar ou se não houver anon key)
-        if (!resultado) {
-          const resp = await fetch('/api/sync?t=' + Date.now(), {
-            method: 'GET',
-            headers: { 'Accept': 'application/json' },
-            cache: 'no-store'
-          });
-          if (!resp.ok) return;
-          resultado = await resp.json();
-        }
-
+        // Consulta direta via REST API do Supabase (não passa pelo Streamlit = zero piscadas)
+        const resultado = await buscarSyncDiretoSupabase();
         if (!resultado || resultado.status !== 'success') return;
 
         const novosChamados = (typeof sanitizarObjetoUtf8 === 'function')
@@ -2074,16 +2058,13 @@
         dadosSAC.maior_sac_ano = resultado.maior_sac_ano || {};
         listaChamadosSAC = novosChamados;
 
-        // 1. Atualiza SOMENTE o campo #sacChamado sem tocar no formulário nem piscar a tela
+        // Atualiza SOMENTE o campo #sacChamado sem tocar no resto do formulário
         atualizarApenasNumeroChamadoSAC();
 
         if (houveMudanca) {
           assinaturaChamadosAtual = novaAssinatura;
-
-          // 2. Atualiza SOMENTE a tabela de chamados da aba Lançamento SAC
           atualizarApenasTabelaChamadosSAC();
 
-          // 3. Dashboard e Chamados Abertos atualizam APENAS se forçado ou após 5 minutos
           if (forcarRender || atingiu5Minutos) {
             reRenderizarDashboardEChamadosAbertos();
           }
