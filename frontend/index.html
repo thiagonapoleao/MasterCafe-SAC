@@ -1907,11 +1907,15 @@
     // TÉRMINO: verificarEstadoAutenticacao
     // =========================================================================
 
+  // =========================================================================
+    // INÍCIO: Sincronização em Tempo Real (SAC 8s | Dashboard & Abertos 5min)
     // =========================================================================
-    // INÍCIO: Sincronização em Tempo Real (Formulário + Tabelas + Dashboard)
-    // =========================================================================
+    const INTERVALO_SYNC_SAC_MS = 8000;              // 8 segundos para Lançamento SAC
+    const INTERVALO_SYNC_DASH_ABERTOS_MS = 300000;   // 5 minutos para Dashboard e Chamados Abertos
+
     let syncEmAndamento = false;
     let assinaturaChamadosAtual = '';
+    let ultimoRenderDashAbertos = Date.now();
 
     function atualizarNumeroProximoChamadoSemLimparCampos() {
       if (typeof chamadoEmEdicao !== 'undefined' && chamadoEmEdicao !== null) return;
@@ -1936,14 +1940,12 @@
       }
     }
 
-    function reRenderizarTodasAsTabelasSAC() {
+    // Atualiza APENAS a aba Lançamento SAC (preservando o comportamento atual)
+    function reRenderizarApenasAbaSAC() {
       if (typeof filtrarChamadosSAC === 'function') filtrarChamadosSAC(false);
-      if (typeof filtrarChamadosAbertos === 'function') filtrarChamadosAbertos(false);
-
       if (typeof renderizarTabelaChamadosSAC === 'function') renderizarTabelaChamadosSAC();
       if (typeof renderizarTabelaSAC === 'function') renderizarTabelaSAC();
       if (typeof atualizarTabelaChamados === 'function') atualizarTabelaChamados();
-      if (typeof renderizarTabelaChamadosAbertos === 'function') renderizarTabelaChamadosAbertos();
 
       const badgeTotal = document.getElementById('totalChamadosSAC') || document.getElementById('contadorChamadosSAC');
       if (badgeTotal) {
@@ -1953,11 +1955,19 @@
       if (headerTotalEl) {
         headerTotalEl.textContent = String(listaChamadosSAC.length);
       }
+    }
 
-      const pageDash = document.getElementById('pageDashboardSAC');
-      if (pageDash && !pageDash.classList.contains('hidden') && typeof atualizarDashboardSAC === 'function') {
-        atualizarDashboardSAC();
-      }
+    // Atualiza Dashboard e Chamados Abertos (a cada 5 min ou após inserir/editar/excluir)
+    function reRenderizarDashboardEChamadosAbertos() {
+      if (typeof filtrarChamadosAbertos === 'function') filtrarChamadosAbertos(false);
+      if (typeof renderizarTabelaChamadosAbertos === 'function') renderizarTabelaChamadosAbertos();
+      if (typeof atualizarDashboardSAC === 'function') atualizarDashboardSAC();
+      ultimoRenderDashAbertos = Date.now();
+    }
+
+    function reRenderizarTodasAsTabelasSAC() {
+      reRenderizarApenasAbaSAC();
+      reRenderizarDashboardEChamadosAbertos();
     }
 
     async function sincronizarChamadosSilencioso(forcarRender = false) {
@@ -1986,11 +1996,20 @@
         dadosSAC.maior_sac_ano = resultado.maior_sac_ano || {};
         listaChamadosSAC = novosChamados;
 
+        // Mantém o próximo número do Lançamento SAC sempre atualizado sem mexer nos campos
         atualizarNumeroProximoChamadoSemLimparCampos();
 
         if (houveMudanca) {
           assinaturaChamadosAtual = novaAssinatura;
-          reRenderizarTodasAsTabelasSAC();
+
+          // 1. Aba Lançamento SAC atualiza imediatamente como já fazia
+          reRenderizarApenasAbaSAC();
+
+          // 2. Dashboard e Chamados Abertos atualizam se for forçado (inserção/edição/botão) ou após 5 min
+          const atingiu5Minutos = (Date.now() - ultimoRenderDashAbertos) >= INTERVALO_SYNC_DASH_ABERTOS_MS;
+          if (forcarRender || atingiu5Minutos) {
+            reRenderizarDashboardEChamadosAbertos();
+          }
         }
       } catch (e) {
         // Ignora falha temporária de rede silenciosamente
@@ -2011,7 +2030,7 @@
       if (document.visibilityState === 'visible' && atendenteSACLogado) {
         sincronizarChamadosSilencioso(false);
       }
-    }, 8000);
+    }, INTERVALO_SYNC_SAC_MS);
     // =========================================================================
     // TÉRMINO: Sincronização em Tempo Real
     // =========================================================================
